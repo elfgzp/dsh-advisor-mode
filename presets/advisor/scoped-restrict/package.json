@@ -1,0 +1,7 @@
+{
+  "name": "dsh-advisor-mode/presets/advisor/scoped-restrict",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Scoped tool restriction for the advisor agent preset",
+  "exports": { ".": "./index.js" }
+}

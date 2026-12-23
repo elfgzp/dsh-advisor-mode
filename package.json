@@ -1,0 +1,42 @@
+{
+  "name": "dsh-advisor-mode",
+  "version": "0.1.0",
+  "description": "Advisor mode for DeepSeek Harness: a session-bound advisor subagent that only reviews and proposes solutions, with structural tool restrictions and periodic review.",
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.18.1"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./presets/advisor/scoped-restrict": "./presets/advisor/scoped-restrict/index.js"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "client.components.js",
+    "client.locale.js",
+    "client.model.js",
+    "client.rpc.js",
+    "client.styles.js",
+    "cordis.patch.yml",
+    "src/",
+    "presets/",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    },
+    "manifestVersion": 1
+  }
+}

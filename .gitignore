@@ -1,0 +1,15 @@
+node_modules
+node_modules/
+pnpm-lock.yaml
+*.log
+.DS_Store
+.idea/
+.vscode/
+.env
+.env.*
+!.env.example
+coverage/
+dist/
+build/
+*.tgz
+*.tsbuildinfo

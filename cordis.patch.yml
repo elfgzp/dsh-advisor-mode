@@ -1,0 +1,20 @@
+- insert:
+    - id: advisor-mode
+      name: dsh-advisor-mode
+      inject:
+        - commands
+        - tools
+        - subagents
+        - agents
+        - storage
+        - timer
+    - id: advisor-preset
+      name: "@deepseek-ai/dsh-agent-preset"
+      config:
+        id: advisor
+        description: "Read-only advisor preset: no write, command, or run_code tools"
+        plugins:
+          - id: advisor-scoped-restrict
+            name: dsh-advisor-mode/presets/advisor/scoped-restrict
+            inject:
+              - tools
