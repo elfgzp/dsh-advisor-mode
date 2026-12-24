@@ -14,7 +14,7 @@
 
 window.__ModuleLoader__.load({
   id: 'dsh-advisor-mode',
-  deps: ['./client.locale.js', './client.styles.js', './client.rpc.js', './client.components.js'],
+  deps: ['./client.locale.js', './client.styles.js', './client.rpc.js', './client.model.js', './client.components.js'],
   factory(require) {
     const React = require('react')
     let ReactDOM = null
