@@ -45,7 +45,7 @@ export const Config = z.object({
   mode: z.union(MODES).default(DEFAULT_MODE).volatile(),
   stepInterval: z.number().min(1).default(5).volatile(),
   timeInterval: z.number().min(1).default(120).volatile(),
-  consultTimeoutMs: z.number().min(1000).default(60000).volatile(),
+  consultTimeoutMs: z.number().min(1000).default(180000).volatile(),
   mrCheckContext: z.string().default('dsh-advisor').volatile(),
   mrCheckEnabled: z.boolean().default(false).volatile(),
   /**
@@ -98,7 +98,7 @@ export function readGlobalConfig(config, overrides = {}) {
     mode: normalizeMode(raw.mode),
     stepInterval: positiveInt(raw.stepInterval, 5),
     timeInterval: positiveInt(raw.timeInterval, 120),
-    consultTimeoutMs: positiveInt(raw.consultTimeoutMs, 60000, 1000),
+    consultTimeoutMs: positiveInt(raw.consultTimeoutMs, 180000, 1000),
     mrCheckContext: typeof raw.mrCheckContext === 'string' && raw.mrCheckContext.trim()
       ? raw.mrCheckContext.trim() : 'dsh-advisor',
     mrCheckEnabled: raw.mrCheckEnabled === true,
