@@ -7,6 +7,7 @@ window.__ModuleLoader__.load({
 
     const {
       effortOptions,
+      effectiveConfig,
       modelOptions,
       selectionKey,
       statusKey,
