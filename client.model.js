@@ -135,7 +135,9 @@ window.__ModuleLoader__.load({
       const userDisabled = cfg?.userDisabled === true
       const enabled = userDisabled
         ? false
-        : cfg?.enabled === true || (cfg?.enabled !== false && sessionState?.enabled === true)
+        : cfg?.enabled === true
+          || (cfg?.enabled !== false && sessionState?.enabled === true)
+          || (cfg?.enabled !== false && sessionState?.status === 'unbound' && advertised?.autoBind === true)
       const provider = typeof cfg?.provider === 'string' && cfg.provider !== ''
         ? cfg.provider : base.provider
       const model = typeof cfg?.model === 'string' && cfg.model !== ''
@@ -162,6 +164,7 @@ window.__ModuleLoader__.load({
     function statusKey(status) {
       if (status === 'active') return 'status.active'
       if (status === 'bound') return 'status.bound'
+      if (status === 'unbound') return 'status.unbound'
       return 'status.disabled'
     }
 

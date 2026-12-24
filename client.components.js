@@ -291,8 +291,9 @@ window.__ModuleLoader__.load({
               setData({ phase: 'unavailable' })
               return
             }
-            const catalog = result.value?.catalog ?? result.value?.advertisedConfig?.catalog ?? null
-            setData({ phase: 'ready', state: result.value, advertised: result.value, catalog })
+        const payload = result.value ?? {}
+        const catalog = payload.catalog ?? payload.advertisedConfig?.catalog ?? null
+        setData({ phase: 'ready', state: payload.session ?? {}, advertised: payload, catalog })
           }).catch(() => {
             if (alive) setData({ phase: 'unavailable' })
           })
@@ -344,7 +345,7 @@ window.__ModuleLoader__.load({
         if (!open || !ready) return h(React, 'span', { className: 'adm-chip-wrap' }, chip)
 
         const setOpenSafe = (value) => setOpen(value)
-        const popup = h(Popover, {
+        const popup = h(React, Popover, {
           React,
           ReactDOM: deps.ReactDOM,
           anchor,
@@ -353,7 +354,7 @@ window.__ModuleLoader__.load({
           onClose: () => setOpenSafe(false),
         },
           h(React, 'p', { className: 'adm-hint' }, t('menu.subtitle')),
-          h(AdvisorForm, {
+          h(React, AdvisorForm, {
             React,
             t,
             rpc,
@@ -398,8 +399,9 @@ window.__ModuleLoader__.load({
               setData({ phase: 'unavailable' })
               return
             }
-            const catalog = result.value?.catalog ?? result.value?.advertisedConfig?.catalog ?? null
-            setData({ phase: 'ready', state: result.value, advertised: result.value, catalog })
+        const payload = result.value ?? {}
+        const catalog = payload.catalog ?? payload.advertisedConfig?.catalog ?? null
+        setData({ phase: 'ready', state: payload.session ?? {}, advertised: payload, catalog })
           }).catch(() => {
             if (alive) setData({ phase: 'unavailable' })
           })
@@ -448,7 +450,7 @@ window.__ModuleLoader__.load({
 
         return h(React, React.Fragment, null,
           row,
-          h(Popover, {
+          h(React, Popover, {
             React,
             ReactDOM: deps.ReactDOM,
             anchor,
@@ -457,7 +459,7 @@ window.__ModuleLoader__.load({
             onClose: () => setOpen(false),
           },
             h(React, 'p', { className: 'adm-hint' }, t('menu.subtitle')),
-            h(AdvisorForm, {
+            h(React, AdvisorForm, {
               React,
               t,
               rpc,
