@@ -2,6 +2,8 @@
  * Browser half of `dsh-advisor-mode`.
  *
  * Registers three Client slots through `ctx.slots.inject`:
+ * `client.js` deps must list every `./client.*.js` chunk required by any
+ * chunk in this bundle; DSH's artifactRevision hashes only the entry stat.
  *   - `conversation.hero.options`        — New Session row "顾问" chip
  *   - `conversation.input.model.options` — model menu "顾问" entry
  *   - `settings.section`                  — global switch + default advisor model
