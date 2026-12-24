@@ -13,7 +13,6 @@ window.__ModuleLoader__.load({
       MODES,
     } = require('./client.model.js')
 
-
     function h(React, type, props, ...children) {
       return React.createElement(type, props, ...children)
     }
@@ -137,7 +136,9 @@ window.__ModuleLoader__.load({
             })),
           !globalEnabled
             ? h(React, 'p', { className: 'adm-hint', 'data-tone': 'warn', key: 'globalOff' }, t('menu.globalOff'))
-            : h(React, 'p', { className: 'adm-hint', key: 'inherit' }, t('menu.inherit')))
+            : cfg.userDisabled
+              ? h(React, 'p', { className: 'adm-hint', key: 'inherit' }, t('menu.userDisabled'))
+              : h(React, 'p', { className: 'adm-hint', key: 'inherit' }, t('menu.inherit')))
       }
 
       const selectedOption = options.find(item => selectionKey(item) === selectedModel)
@@ -148,8 +149,9 @@ window.__ModuleLoader__.load({
       /**
        * Persist the current draft to the Host.
        *
-       * `config: null` means "disable advisor for this session" (Q9=A 禁用保留:
-       * the Host keeps the session's saved selection and only suppresses activation).
+       * `config: null` means "disable advisor for this session". The Host records
+       * that as an explicit user opt-out, so the automatic binding does not
+       * revive the session later.
        */
       const save = async () => {
         setBusy(true)
@@ -306,7 +308,11 @@ window.__ModuleLoader__.load({
         // into `conversation.hero.options`, and reports degradation in place.
         const ready = data.phase === 'ready'
         const cfg = ready ? effectiveConfig(data.state, data.advertised, data.catalog) : null
-        const status = ready ? (data.state?.status ?? (cfg?.enabled ? 'bound' : 'disabled')) : 'disabled'
+        // A session with no record yet is auto-bound by the Host, so the chip
+        // shows "已绑定" rather than "关闭" for a fresh session.
+        const status = ready
+          ? (data.state?.status ?? (cfg?.enabled ? 'bound' : 'unbound'))
+          : 'disabled'
         const effectiveOn = ready && cfg?.enabled === true && data.advertised?.globalEnabled !== false
         const badge = ready
           ? { state: status, text: t(statusKey(status)) }
@@ -401,7 +407,9 @@ window.__ModuleLoader__.load({
 
         const ready = data.phase === 'ready'
         const cfg = ready ? effectiveConfig(data.state, data.advertised, data.catalog) : null
-        const status = ready ? (data.state?.status ?? (cfg?.enabled ? 'bound' : 'disabled')) : 'disabled'
+        const status = ready
+          ? (data.state?.status ?? (cfg?.enabled ? 'bound' : 'unbound'))
+          : 'disabled'
         const effectiveOn = ready && cfg?.enabled === true && data.advertised?.globalEnabled !== false
         const badge = ready
           ? { state: status, text: t(statusKey(status)) }
@@ -509,6 +517,7 @@ window.__ModuleLoader__.load({
 
         const { advertised, catalog } = data
         const globalEnabled = advertised.globalEnabled === true
+        const autoBind = advertised.autoBind !== false
         const options = modelOptions(catalog)
         const selected = options.find(item => selectionKey(item) === modelKey) ?? null
         const efforts = effortOptions(catalog, selected?.provider, selected?.model, selected)
@@ -549,6 +558,20 @@ window.__ModuleLoader__.load({
               'data-on': globalEnabled ? 'true' : 'false',
               disabled: busy,
               onClick: () => { void save({ globalEnabled: !globalEnabled }) },
+            })),
+          h(React, 'div', { className: 'adm-settingsRow', key: 'autoBind' },
+            h(React, 'div', null,
+              h(React, 'div', { className: 'adm-settingsRowTitle' }, t('settings.autoBind')),
+              h(React, 'div', { className: 'adm-settingsRowHint' }, t('settings.autoBindNote'))),
+            h(React, 'button', {
+              type: 'button',
+              className: 'adm-switch',
+              role: 'switch',
+              'aria-checked': autoBind ? 'true' : 'false',
+              'aria-label': t('settings.autoBind'),
+              'data-on': autoBind ? 'true' : 'false',
+              disabled: busy,
+              onClick: () => { void save({ autoBind: !autoBind }) },
             })),
           h(React, 'div', { className: 'adm-settingsRow', key: 'model' },
             h(React, 'div', null,
@@ -597,10 +620,10 @@ window.__ModuleLoader__.load({
       }
     }
 
+
     exports.createHeroControl = createHeroControl
     exports.createMenuControl = createMenuControl
     exports.createSettingsPage = createSettingsPage
-
     return module.exports
   },
 })

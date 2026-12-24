@@ -14,11 +14,11 @@
 import { MODES, normalizeSessionConfig, publicSessionConfig } from './config.js'
 
 const USAGE = [
-  '用法: /advisor-mode [on|off|status|main=<model>|advisor=<model>|mode=<on-demand|steps|timer>|steps=<N>|seconds=<T>|global=<on|off>|effort=<effort>]',
+  '用法: /advisor-mode [on|off|status|main=<model>|advisor=<model>|mode=<smart|on-demand|steps|timer>|steps=<N>|seconds=<T>|global=<on|off>|effort=<effort>]',
   '  main=<model>      主模型（会话级 model 选择）',
   '  advisor=<model>   顾问模型（可用 provider/model 或仅 model）',
   '  effort=<effort>   顾问思考程度（off/low/medium/high/max 等）',
-  '  mode=...          介入方式：on-demand 按需 / steps 按步数 / timer 按时间',
+  '  mode=...          介入方式：smart 卡点优先 / on-demand 按需 / steps 按步数 / timer 按时间',
   '  steps=<N>         按步数介入的步数间隔',
   '  seconds=<T>       按时间后台审阅的秒数间隔',
   '  global=on|off     全局开关（不清空各会话选择）',
@@ -68,9 +68,16 @@ export function parseModelRef(value, catalog) {
 
 /** Render a compact human-readable status block. */
 export function formatStatus({ sessionId, global, config, status, childId }) {
+  const statusText = status === 'active'
+    ? '活跃'
+    : status === 'bound'
+      ? '已绑定（未派生）'
+      : status === 'unbound'
+        ? '未绑定'
+        : '关闭（用户已显式关闭）'
   const lines = [
     `顾问模式：${global.globalEnabled ? '全局开启' : '全局关闭'}`,
-    `本会话 (${sessionId})：${status === 'active' ? '活跃' : status === 'bound' ? '已绑定（未派生）' : '关闭'}`,
+    `本会话 (${sessionId})：${statusText}`,
   ]
   if (config) {
     const model = config.provider || config.model
@@ -81,6 +88,7 @@ export function formatStatus({ sessionId, global, config, status, childId }) {
   } else {
     lines.push('本会话未启用顾问')
   }
+  if (config?.userDisabled) lines.push('（本会话由用户显式关闭，自动绑定不会复活它）')
   if (childId) lines.push(`顾问子会话：${childId}`)
   return lines.join('\n')
 }
@@ -165,8 +173,10 @@ export function registerCommands(ctx, deps) {
 
       let next
       if (patch.enabled === false || cmd === 'off') {
-        await deps.lifecycle.disableSession(sessionId)
-        next = null
+        // An explicit off is persisted as a user opt-out so the automatic
+        // binding never revives this session.
+        await deps.lifecycle.disableSession(sessionId, { global })
+        next = deps.getSessionConfig(sessionId)
       } else {
         const current = deps.getSessionConfig(sessionId)
         const merged = normalizeSessionConfig(
@@ -175,11 +185,13 @@ export function registerCommands(ctx, deps) {
                 ...current,
                 ...patch,
                 enabled: patch.enabled ?? current.enabled ?? true,
+                // Re-enabling clears the explicit opt-out marker.
+                userDisabled: false,
               }
-            : { ...patch, enabled: true },
+            : { ...patch, enabled: true, userDisabled: false },
           global,
         )
-        await deps.updateSessionConfig(sessionId, merged)
+        await deps.updateSessionConfig(sessionId, merged, global)
         next = merged
         // Refresh timers immediately when switching into/out of timer mode.
         deps.review?.syncSessionTimer?.(sessionId, invocation.agent)

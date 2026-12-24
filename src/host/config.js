@@ -18,8 +18,20 @@ export const PLUGIN_NAME = 'dsh-advisor-mode'
 export const ADVISOR_PRESET = 'advisor'
 export const RPC_CHANNEL = '/advisor'
 
-export const MODES = Object.freeze(['on-demand', 'steps', 'timer'])
-export const DEFAULT_MODES = Object.freeze(['on-demand', 'steps'])
+/**
+ * Intervention modes.
+ *
+ * `smart` is the default: a detected blocked point consults the advisor
+ * immediately (bypassing the step threshold), and when no blocked point is
+ * detected the advisor still reviews every `stepInterval` steps as a
+ * fallback. `on-demand` / `steps` / `timer` remain available as explicit
+ * user overrides.
+ */
+export const MODES = Object.freeze(['smart', 'on-demand', 'steps', 'timer'])
+export const DEFAULT_MODES = Object.freeze(['smart', 'on-demand', 'steps'])
+
+/** The mode new sessions inherit when nothing else is configured. */
+export const DEFAULT_MODE = 'smart'
 
 /** Reasonable generic reasoning efforts used when the catalog has none. */
 export const FALLBACK_EFFORTS = Object.freeze(['off', 'low', 'medium', 'high', 'max'])
@@ -30,12 +42,19 @@ export const Config = z.object({
   defaultProvider: z.string().default('').volatile(),
   defaultModel: z.string().default('').volatile(),
   defaultReasoningEffort: z.string().volatile(),
-  mode: z.union(MODES).default('on-demand').volatile(),
+  mode: z.union(MODES).default(DEFAULT_MODE).volatile(),
   stepInterval: z.number().min(1).default(5).volatile(),
   timeInterval: z.number().min(1).default(120).volatile(),
   consultTimeoutMs: z.number().min(1000).default(60000).volatile(),
   mrCheckContext: z.string().default('dsh-advisor').volatile(),
   mrCheckEnabled: z.boolean().default(false).volatile(),
+  /**
+   * Bind the advisor to every newly created session automatically. When on
+   * (the default), a session with no record of its own is bound on creation;
+   * a session the user explicitly disabled keeps `userDisabled` and is never
+   * rebound.
+   */
+  autoBind: z.boolean().default(true).volatile(),
 })
 
 /** Unwrap a volatile reference or return a plain value unchanged. */
@@ -51,7 +70,7 @@ function positiveInt(value, fallback, min = 1) {
   return Number.isFinite(n) && n >= min ? Math.floor(n) : fallback
 }
 
-function normalizeMode(value, fallback = 'on-demand') {
+function normalizeMode(value, fallback = DEFAULT_MODE) {
   return MODES.includes(value) ? value : fallback
 }
 
@@ -83,10 +102,22 @@ export function readGlobalConfig(config, overrides = {}) {
     mrCheckContext: typeof raw.mrCheckContext === 'string' && raw.mrCheckContext.trim()
       ? raw.mrCheckContext.trim() : 'dsh-advisor',
     mrCheckEnabled: raw.mrCheckEnabled === true,
+    autoBind: raw.autoBind !== false,
   }
 }
 
-/** Normalize a session-level config record. `null` / `enabled:false` disables this session. */
+/**
+ * Normalize a session-level config record.
+ *
+ * Three states are distinguished, which is what lets auto-binding coexist
+ * with an explicit user opt-out:
+ *   - `null` / absent            — never configured (auto-bind may fill this in)
+ *   - `userDisabled: true`       — the user explicitly turned the advisor off
+ *   - `enabled: true`            — bound to this session
+ *
+ * `enabled:false` without `userDisabled` is treated as an explicit disable
+ * too, so older records that stored `enabled:false` are never revived.
+ */
 export function normalizeSessionConfig(input, global = {}) {
   if (input === null || input === undefined || input === false) return null
   const raw = typeof input === 'object' ? input : {}
@@ -100,18 +131,78 @@ export function normalizeSessionConfig(input, global = {}) {
     ...provider ? { provider } : {},
     ...model ? { model } : {},
     ...effort ? { reasoningEffort: effort } : {},
-    mode: normalizeMode(raw.mode, global.mode ?? 'on-demand'),
+    mode: normalizeMode(raw.mode, global.mode ?? DEFAULT_MODE),
     stepInterval: positiveInt(raw.stepInterval, global.stepInterval ?? 5),
     timeInterval: positiveInt(raw.timerSeconds ?? raw.timeInterval, global.timeInterval ?? 120),
     ...positiveInt(raw.lastReviewedTurn, 0, 0) ? { lastReviewedTurn: raw.lastReviewedTurn } : {},
     ...positiveInt(raw.lastReviewedStep, 0, 0) ? { lastReviewedStep: raw.lastReviewedStep } : {},
     ...typeof raw.childId === 'string' && raw.childId ? { childId: raw.childId } : {},
+    ...raw.userDisabled === true ? { userDisabled: true } : {},
   }
 }
 
-/** Serialize a session config for storage (keeping numeric watermarks explicit). */
+/**
+ * Build the record for an explicitly disabled session.
+ *
+ * The user's own choice ("无" / `/advisor-mode off`) is persisted as a
+ * `userDisabled` record rather than as "no record": auto-binding only fills
+ * in sessions that have no record at all, so an explicit opt-out is never
+ * silently revived. The mode and interval fields are kept so turning the
+ * advisor back on restores the previous shape instead of losing it.
+ *
+ * @param {object} [current] - The session's previous record, if any.
+ * @param {object} [global] - The resolved global config (for interval defaults).
+ * @returns {object} A disabled session record.
+ */
+export function buildDisabledSessionConfig(current = {}, global = {}) {
+  const raw = current && typeof current === 'object' ? current : {}
+  return {
+    enabled: false,
+    userDisabled: true,
+    mode: normalizeMode(raw.mode, global.mode ?? DEFAULT_MODE),
+    stepInterval: positiveInt(raw.stepInterval, global.stepInterval ?? 5),
+    timeInterval: positiveInt(raw.timerSeconds ?? raw.timeInterval, global.timeInterval ?? 120),
+    ...raw.provider ? { provider: raw.provider } : {},
+    ...raw.model ? { model: raw.model } : {},
+    ...raw.reasoningEffort ? { reasoningEffort: raw.reasoningEffort } : {},
+    ...raw.childId ? { childId: raw.childId } : {},
+  }
+}
+
+/**
+ * Classify one session's binding state.
+ *
+ * @param {object|undefined} record - The stored record, if any.
+ * @returns {'unconfigured'|'bound'|'disabled'} The binding state.
+ */
+export function sessionBindingState(record) {
+  if (record === undefined || record === null) return 'unconfigured'
+  if (record.userDisabled === true || record.enabled === false) return 'disabled'
+  if (record.enabled === true) return 'bound'
+  return 'unconfigured'
+}
+
+/**
+ * Serialize a session config for storage (keeping numeric watermarks explicit).
+ *
+ * `null` removes the record entirely; a `userDisabled` record is stored so the
+ * explicit opt-out survives restarts and is not undone by auto-binding.
+ */
 export function serializeSessionConfig(cfg) {
   if (!cfg) return null
+  if (cfg.enabled === false) {
+    return {
+      enabled: false,
+      userDisabled: true,
+      mode: cfg.mode,
+      stepInterval: cfg.stepInterval,
+      timeInterval: cfg.timeInterval,
+      ...cfg.provider ? { provider: cfg.provider } : {},
+      ...cfg.model ? { model: cfg.model } : {},
+      ...cfg.reasoningEffort ? { reasoningEffort: cfg.reasoningEffort } : {},
+      ...cfg.childId ? { childId: cfg.childId } : {},
+    }
+  }
   return {
     enabled: true,
     ...cfg.provider ? { provider: cfg.provider } : {},
@@ -123,12 +214,28 @@ export function serializeSessionConfig(cfg) {
     lastReviewedTurn: Number(cfg.lastReviewedTurn ?? 0),
     lastReviewedStep: Number(cfg.lastReviewedStep ?? 0),
     ...cfg.childId ? { childId: cfg.childId } : {},
+    ...cfg.userDisabled === true ? { userDisabled: true } : {},
   }
 }
 
-/** Client-facing session config view (no internal watermarks or childId). */
+/**
+ * Client-facing session config view (no internal watermarks or childId).
+ *
+ * `userDisabled` is surfaced so the Client can tell "explicitly turned off"
+ * apart from "never configured", and keep showing "已绑定" for a session that
+ * was auto-bound.
+ */
 export function publicSessionConfig(cfg) {
   if (!cfg) return null
+  if (cfg.enabled === false) {
+    return {
+      enabled: false,
+      userDisabled: true,
+      mode: cfg.mode,
+      stepInterval: cfg.stepInterval,
+      timerSeconds: cfg.timeInterval,
+    }
+  }
   return {
     enabled: true,
     ...cfg.provider ? { provider: cfg.provider } : {},
@@ -137,6 +244,7 @@ export function publicSessionConfig(cfg) {
     mode: cfg.mode,
     stepInterval: cfg.stepInterval,
     timerSeconds: cfg.timeInterval,
+    ...cfg.userDisabled === true ? { userDisabled: true } : {},
   }
 }
 
@@ -211,7 +319,13 @@ export class SessionConfigStore {
     return this.records.get(String(sessionId))
   }
 
-  /** Upsert one session's config; `null` disables and removes the record. */
+  /**
+   * Upsert one session's config.
+   *
+   * `null` removes the record (the session returns to "never configured").
+   * A config with `enabled === false` is stored as an explicit opt-out so
+   * auto-binding will not revive it.
+   */
   async set(sessionId, cfg) {
     if (!sessionId) return
     const key = String(sessionId)
@@ -233,12 +347,26 @@ export class SessionConfigStore {
     }
   }
 
-  /** Patch one session's record atomically in memory then persist. */
-  async update(sessionId, patch) {
+  /**
+   * Patch one session's record atomically in memory then persist.
+   *
+   * A patch that turns the advisor off keeps the record (as an explicit
+   * opt-out) rather than deleting it.
+   *
+   * @param {string} sessionId - The session to patch.
+   * @param {object} patch - Fields to merge into the record.
+   * @param {object} [global] - The resolved global config (interval defaults).
+   */
+  async update(sessionId, patch, global = {}) {
     const current = this.get(sessionId)
+    if (patch?.enabled === false) {
+      const next = buildDisabledSessionConfig(current ?? {}, global)
+      await this.set(sessionId, next)
+      return next
+    }
     const next = normalizeSessionConfig(
-      current ? { ...current, ...patch } : patch,
-      {},
+      current ? { ...current, ...patch, userDisabled: false } : { ...patch, userDisabled: false },
+      global,
     )
     await this.set(sessionId, next)
     return next
@@ -266,6 +394,7 @@ export function createSessionStore(ctx) {
 export function advertisedConfigPayload(globalConfig, catalog) {
   return {
     globalEnabled: globalConfig.globalEnabled,
+    autoBind: globalConfig.autoBind !== false,
     defaultModel: globalConfig.defaultProvider && globalConfig.defaultModel
       ? {
           provider: globalConfig.defaultProvider,

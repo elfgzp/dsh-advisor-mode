@@ -256,11 +256,24 @@ export function createAdvisorLifecycle(ctx, deps) {
     }
   }
 
-  /** Disable one session and release its advisor child. */
-  async function disableSession(sessionId) {
+  /**
+   * Disable one session and release its advisor child.
+   *
+   * The session's record is kept as an explicit opt-out (`userDisabled`), so
+   * auto-binding does not revive it. Passing `remove: true` deletes the
+   * record entirely instead.
+   *
+   * @param {string} sessionId - The session to disable.
+   * @param {object} [options] - `{ global }` for interval defaults, `{ remove }` to drop the record.
+   */
+  async function disableSession(sessionId, options = {}) {
     const rec = recordOf(sessionId)
     if (rec) await disposeRecord(rec, { drain: true })
-    await deps.updateSessionConfig(sessionId, null).catch(() => {})
+    if (options.remove === true) {
+      await deps.updateSessionConfig(sessionId, null, options.global ?? {}).catch(() => {})
+      return
+    }
+    await deps.updateSessionConfig(sessionId, { enabled: false }, options.global ?? {}).catch(() => {})
   }
 
   /** Dispose all advisors (plugin shutdown). */

@@ -21,7 +21,9 @@ import {
   publicSessionConfig,
   readGlobalConfig,
   resolveAdvisorModel,
+  sessionBindingState,
 } from './config.js'
+import { createAutoBinder, isSubagentSession, sessionCwd } from './binding.js'
 import { createAdvisorGuard } from './guard.js'
 import { createAdvisorLifecycle } from './lifecycle.js'
 import { createReviewController } from './review.js'
@@ -148,7 +150,18 @@ export function apply(ctx, config) {
     const getGlobalConfig = () => readGlobalConfig(config, overrides)
     const store = createSessionStore(ctx)
     const getSessionConfig = (sessionId) => store.get(sessionId)
-    const updateSessionConfig = (sessionId, cfg) => store.set(sessionId, cfg)
+    const updateSessionConfig = (sessionId, cfg, global) => store.update(sessionId, cfg, global)
+
+    const binder = createAutoBinder(ctx, {
+      getGlobalConfig,
+      getSessionConfig,
+      updateSessionConfig: (sessionId, cfg, global) => store.update(sessionId, cfg, global),
+      onBound: (sessionId, agent) => {
+        // A freshly bound session must pick up its timer subscription.
+        const live = agent ?? ctx.agents?.get?.(sessionId)
+        if (live) review?.syncSessionTimer?.(sessionId, live)
+      },
+    })
 
     const guard = createAdvisorGuard(ctx, {
       onDeny: ({ agentId, tool }) => ctx.logger?.info?.('[advisor] denied write tool', { agentId, tool }),
@@ -186,10 +199,34 @@ export function apply(ctx, config) {
       updateSessionConfig,
       lifecycle,
       withTimeout,
+      getSessionCwd: sessionCwd,
     })
+
+    /**
+     * Bind newly created sessions to the advisor.
+     *
+     * `agent/created` fires for every agent the host registers, including
+     * subagent children. Children are skipped: their session metadata carries
+     * `origin: 'subagent'`, and an advisor must never be bound to an advisor.
+     */
+    ctx.on('agent/created', async ({ agent, source }) => {
+      try {
+        if (!agent?.session?.id) return
+        if (isSubagentSession(agent)) return
+        if (guard.isAdvisor?.(agent.id)) return
+        const sessionId = String(agent.session.id)
+        // A resumed or compacted session keeps its own record; the binder
+        // only fills in sessions that never had one.
+        await binder.bindSession(sessionId, agent)
+        review.syncSessionTimer(sessionId, agent)
+      } catch (error) {
+        ctx.logger?.warn?.('[advisor] auto-bind failed; session continues unbound', error)
+      }
+    }, { global: true })
 
     ctx.effect(() => () => {
       review.dispose()
+      binder.dispose()
       return lifecycle.disposeAll()
     }, 'advisor: lifecycle teardown')
 
@@ -213,6 +250,7 @@ export function apply(ctx, config) {
             ...patch.mode !== undefined ? { mode: next.mode } : {},
             ...patch.stepInterval !== undefined ? { stepInterval: next.stepInterval } : {},
             ...patch.timeInterval !== undefined ? { timeInterval: next.timeInterval } : {},
+            ...patch.autoBind !== undefined ? { autoBind: next.autoBind } : {},
           })), 8000, signal, 'configEditor.edit')
           for (const key of Object.keys(overrides)) delete overrides[key]
           cachedCatalog = null
@@ -253,13 +291,19 @@ export function apply(ctx, config) {
       const sid = String(sessionId ?? '')
       const global = getGlobalConfig()
       const cfg = store.get(sid)
-      const enabled = global.globalEnabled && Boolean(cfg?.enabled)
-      const status = !enabled ? 'disabled' : lifecycle.has(sid) ? 'active' : 'bound'
+      const binding = sessionBindingState(cfg)
+      // A session the user explicitly disabled stays disabled; a session with
+      // no record is "unbound" until auto-binding fills it in.
+      const enabled = global.globalEnabled && binding === 'bound'
+      const status = !enabled
+        ? (binding === 'disabled' ? 'disabled' : 'unbound')
+        : lifecycle.has(sid) ? 'active' : 'bound'
       return {
         sessionId: sid,
         enabled,
         config: publicSessionConfig(cfg),
         status,
+        binding,
         childId: enabled ? lifecycle.childIdOf(sid) : null,
         globalEnabled: global.globalEnabled,
       }
@@ -271,9 +315,12 @@ export function apply(ctx, config) {
       const global = getGlobalConfig()
       const cfg = normalizeSessionConfig(input, global)
       if (!cfg) {
-        await lifecycle.disableSession(sid)
+        // "无" / null config is an explicit opt-out: keep the record so
+        // auto-binding does not revive the session later.
+        await lifecycle.disableSession(sid, { global })
       } else {
-        await updateSessionConfig(sid, cfg)
+        binder.forget(sid)
+        await updateSessionConfig(sid, { ...cfg, userDisabled: false }, global)
         const agent = ctx.agents?.get?.(sid)
         if (agent?.session?.id) review.syncSessionTimer(sid, agent)
       }
@@ -320,6 +367,7 @@ export function apply(ctx, config) {
         if (body.mode !== undefined) patch.mode = body.mode
         if (body.stepInterval !== undefined) patch.stepInterval = body.stepInterval
         if (body.timeInterval !== undefined) patch.timeInterval = body.timeInterval
+        if (body.autoBind !== undefined) patch.autoBind = body.autoBind !== false
         const global = await setGlobalConfig(patch, signal)
         return rpcOk(advertisedConfigPayload(global, await getCatalog(signal)))
       }

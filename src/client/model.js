@@ -17,10 +17,14 @@ const FALLBACK_EFFORTS = [
 ]
 
 const MODES = [
+  { id: 'smart', labelKey: 'menu.mode.smart' },
   { id: 'on-demand', labelKey: 'menu.mode.onDemand' },
   { id: 'steps', labelKey: 'menu.mode.steps' },
   { id: 'timer', labelKey: 'menu.mode.timer' },
 ]
+
+/** The mode a session falls back to when the Host did not report one. */
+const DEFAULT_MODE = 'smart'
 
 /**
  * Flatten provider groups into selectable `{ provider, model, label }` rows.
@@ -119,35 +123,43 @@ function defaultAdvisorModel(advertised, catalog) {
  * Session-level fields override the global default; when global is off the
  * per-session config is still preserved so toggling global back on restores it.
  *
+ * A session the user explicitly disabled keeps `enabled: false` even though
+ * the global default is on, so the UI shows it as off rather than silently
+ * switching it back on.
+ *
  * @param {any} sessionState - `getSession` / `getState` payload.
  * @param {any} advertised - `advertisedConfig` payload.
  * @param {any} catalog - Catalog payload.
- * @returns {{ enabled: boolean, provider?: string, model?: string, reasoningEffort?: string, mode: string }} Effective config.
+ * @returns {{ enabled: boolean, provider?: string, model?: string, reasoningEffort?: string, mode: string, userDisabled?: boolean }} Effective config.
  */
 function effectiveConfig(sessionState, advertised, catalog) {
   const base = defaultAdvisorModel(advertised, catalog) ?? {}
   const cfg = sessionState?.config
-  const enabled = cfg?.enabled === true || (cfg?.enabled !== false && sessionState?.enabled === true)
+  const userDisabled = cfg?.userDisabled === true
+  const enabled = userDisabled
+    ? false
+    : cfg?.enabled === true || (cfg?.enabled !== false && sessionState?.enabled === true)
   const provider = typeof cfg?.provider === 'string' && cfg.provider !== ''
     ? cfg.provider : base.provider
   const model = typeof cfg?.model === 'string' && cfg.model !== ''
     ? cfg.model : base.model
   const reasoningEffort = typeof cfg?.reasoningEffort === 'string' && cfg.reasoningEffort !== ''
     ? cfg.reasoningEffort : base.reasoningEffort
-  const mode = typeof cfg?.mode === 'string' && cfg.mode !== '' ? cfg.mode : 'on-demand'
+  const mode = typeof cfg?.mode === 'string' && cfg.mode !== '' ? cfg.mode : DEFAULT_MODE
   return {
     enabled,
     ...(provider ? { provider } : {}),
     ...(model ? { model } : {}),
     ...(reasoningEffort ? { reasoningEffort } : {}),
     mode,
+    ...(userDisabled ? { userDisabled: true } : {}),
   }
 }
 
 /**
  * Map a Host status string to the locale key shown in badges.
  *
- * @param {string | undefined} status - `bound` | `active` | `disabled`.
+ * @param {string | undefined} status - `bound` | `active` | `disabled` | `unbound`.
  * @returns {string} Locale key.
  */
 function statusKey(status) {
@@ -159,6 +171,7 @@ function statusKey(status) {
 module.exports = {
   FALLBACK_EFFORTS,
   MODES,
+  DEFAULT_MODE,
   modelOptions,
   effortOptions,
   selectionKey,
