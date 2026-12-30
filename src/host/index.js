@@ -41,7 +41,9 @@ export const inject = [
   'subagents',
   'agents',
   'storage',
-  'timer',
+  // DSH 0.4 exposes the timer plugin as `std:timer`; older builds called it `timer`.
+  // Keeping both names would leave this row pending forever on one of them.
+  'std:timer',
 ]
 
 const RPC_METHODS = new Set([

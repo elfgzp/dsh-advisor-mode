@@ -574,7 +574,8 @@ export function createReviewController(ctx, deps) {
     }
     if (existing && existing.seconds === seconds && existing.agentId === agent?.id) return
     existing?.dispose?.()
-    const dispose = ctx.timer.interval(() => {
+    const timer = ctx['std:timer'] ?? ctx.timer
+    const dispose = timer.interval(() => {
       void tickTimer(sessionId, agent)
     }, Math.max(1, seconds) * 1000)
     timers.set(sessionId, { dispose, seconds, mode, agentId: agent?.id })

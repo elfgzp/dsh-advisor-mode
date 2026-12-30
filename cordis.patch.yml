@@ -7,7 +7,7 @@
         - subagents
         - agents
         - storage
-        - timer
+        - std:timer
     - id: advisor-preset
       name: "@deepseek-ai/dsh-agent-preset"
       config:
